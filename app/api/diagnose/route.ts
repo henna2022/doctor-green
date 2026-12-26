@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Client, handle_file } from "@gradio/client";
+import { createRateLimit } from "@/lib/rateLimit";
 
 const SPACE = process.env.HF_SPACE_ID;
 
@@ -11,6 +12,9 @@ const DATA_IMAGE_PREFIX_PATTERN = /^data:image\/\w+;base64,/;
 
 // 첫 호출이 느려서 (Space cold start) 60초까지는 기다림
 export const maxDuration = 60;
+
+// 비로그인도 진단할 수 있어 IP별로 시간당 30회까지만
+const overLimit = createRateLimit(30, 3_600_000);
 
 // Gradio Client 연결을 모듈 레벨에서 재사용 (요청마다 재연결하지 않도록)
 let clientPromise: ReturnType<typeof Client.connect> | null = null;
@@ -40,6 +44,10 @@ export async function POST(req: NextRequest) {
       { error: "HF_SPACE_ID 환경변수가 설정되지 않았습니다" },
       { status: 500 }
     );
+  }
+
+  if (overLimit(req)) {
+    return NextResponse.json({ error: "잠시 후 다시 시도해 주세요" }, { status: 429 });
   }
 
   try {

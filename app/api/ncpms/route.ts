@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { XMLParser } from "fast-xml-parser";
 import { fetchUpstream } from "@/lib/upstream";
+import { createRateLimit } from "@/lib/rateLimit";
 
 const NCPMS_KEY = process.env.NCPMS_KEY;
+
+// 작물 수만큼 상류를 부르므로 한 요청의 작물 수와 IP별 호출 수를 제한 (작물 목록은 13종)
+const MAX_CROPS = 20;
+const overLimit = createRateLimit(60, 600_000);
 
 interface NcpmsItem {
   sickNameKor?: string;
@@ -48,6 +53,12 @@ export async function GET(req: NextRequest) {
 
   if (!crops.length) {
     return NextResponse.json([]);
+  }
+  if (crops.length > MAX_CROPS) {
+    return NextResponse.json({ error: `작물은 한 번에 ${MAX_CROPS}개까지 조회할 수 있습니다` }, { status: 400 });
+  }
+  if (overLimit(req)) {
+    return NextResponse.json({ error: "잠시 후 다시 시도해 주세요" }, { status: 429 });
   }
   if (!NCPMS_KEY) {
     return NextResponse.json({ error: "NCPMS_KEY 환경변수가 설정되지 않았습니다" }, { status: 500 });
